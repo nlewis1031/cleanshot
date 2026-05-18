@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Clean Shot — EXIF Remover</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,wght@0,300;0,600;1,300&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f2ede8; --surface: #ece6df; --ink: #1c1812; --ink-mid: #5a5245;
+    --ink-light: #9a8f84; --accent: #c24a2a; --accent-light: #e8d5cf;
+    --green: #3a7d5a; --green-light: #d4ead9; --border: #d4ccc4;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); font-family: 'DM Mono', monospace; -webkit-font-smoothing: antialiased; }
+  body { display: flex; flex-direction: column; min-height: 100vh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .grain { position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    background-size: 128px; }
+  header { padding: 28px 24px 0; display: flex; flex-direction: column; gap: 2px; }
+  .logo { font-family: 'Fraunces', serif; font-size: 28px; font-weight: 600; letter-spacing: -0.5px; }
+  .logo span { color: var(--accent); font-style: italic; font-weight: 300; }
+  .tagline { font-size: 10px; color: var(--ink-light); letter-spacing: 0.12em; text-transform: uppercase; }
+  .divider { height: 1px; background: var(--border); margin: 20px 24px 0; }
+  main { flex: 1; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+
+  .drop-zone { border: 1.5px dashed var(--border); border-radius: 16px; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; cursor: pointer; transition: all 0.2s ease; background: var(--surface); position: relative; overflow: hidden; }
+  .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-light); }
+  .drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .drop-icon { width: 52px; height: 52px; border-radius: 14px; background: var(--bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  .drop-label { font-family: 'Fraunces', serif; font-size: 18px; font-weight: 300; text-align: center; }
+  .drop-sub { font-size: 11px; color: var(--ink-light); text-align: center; line-height: 1.5; }
+
+  .info-box { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; gap: 12px; align-items: flex-start; }
+  .info-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+  .info-text { font-size: 11px; color: var(--ink-mid); line-height: 1.6; }
+  .info-text strong { color: var(--ink); font-weight: 500; }
+
+  .section-header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; margin-bottom: 10px; }
+  .section-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-light); }
+  .clear-btn { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--accent); background: none; border: none; cursor: pointer; }
+
+  .queue, .results { display: flex; flex-direction: column; gap: 10px; }
+
+  .file-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; animation: slideIn 0.2s ease; }
+  .result-card { background: var(--green-light); border: 1px solid #b0d9be; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; animation: slideIn 0.2s ease; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  .thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: var(--bg); border: 1px solid var(--border); flex-shrink: 0; }
+  .file-info, .result-info { flex: 1; min-width: 0; }
+  .file-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-meta { font-size: 10px; color: var(--ink-light); margin-top: 3px; }
+  .result-meta { font-size: 10px; color: var(--green); margin-top: 3px; }
+
+  .badge { font-size: 10px; padding: 4px 10px; border-radius: 20px; flex-shrink: 0; font-weight: 500; }
+  .badge-ready { background: var(--surface); color: var(--ink-mid); border: 1px solid var(--border); }
+  .badge-working { background: #fef3e2; color: #8a5c00; border: 1px solid #f0d9a0; }
+  .badge-done { background: var(--green-light); color: var(--green); border: 1px solid #b0d9be; }
+
+  .process-btn { font-family: 'Fraunces', serif; font-size: 18px; font-weight: 300; background: var(--ink); color: var(--bg); border: none; border-radius: 14px; padding: 18px; width: 100%; cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .process-btn:active { transform: scale(0.98); }
+  .process-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .process-btn.success { background: var(--green); }
+
+  .download-btn { font-family: 'DM Mono', monospace; font-size: 11px; background: var(--green); color: white; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; flex-shrink: 0; font-weight: 500; text-decoration: none; display: inline-block; }
+  .download-all-btn { font-family: 'Fraunces', serif; font-size: 16px; font-weight: 300; background: var(--green); color: white; border: none; border-radius: 14px; padding: 16px; width: 100%; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; transition: all 0.15s ease; }
+  .download-all-btn:active { transform: scale(0.98); }
+
+  .exif-box { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .exif-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-light); margin-bottom: 8px; }
+  .exif-row { display: flex; gap: 8px; font-size: 10px; line-height: 1.8; flex-wrap: wrap; }
+  .exif-key { color: var(--ink-light); min-width: 120px; }
+  .exif-val-strip { color: var(--accent); }
+  .exif-val-keep { color: var(--green); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<header>
+  <div class="logo">Clean <span>Shot</span></div>
+  <div class="tagline">strips all metadata · saves shoot date as filename</div>
+</header>
+<div class="divider"></div>
+<main>
+
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png,image/webp" multiple>
+    <div class="drop-icon">📷</div>
+    <div class="drop-label">Tap to select photos</div>
+    <div class="drop-sub">Reads shoot date → strips everything → saves as YYYY-MM-DD_HH-MM-SS.jpg<br>100% on-device, nothing uploaded</div>
+  </div>
+
+  <div class="info-box">
+    <div class="info-icon">🔒</div>
+    <div class="info-text">
+      <strong>How it works:</strong> reads the original shoot date/time from EXIF, then strips <em>all</em> metadata (GPS, camera, timestamps, device info). Saves the clean file named <strong>2026-05-16_14-32-07.jpg</strong> so you keep the date without any embedded data. If no EXIF date found, uses current time.
+    </div>
+  </div>
+
+  <div id="queueSection" style="display:none">
+    <div class="section-header">
+      <div class="section-title">Selected — <span id="fileCount">0</span> photos</div>
+      <button class="clear-btn" onclick="clearAll()">Clear all</button>
+    </div>
+    <div class="queue" id="queue"></div>
+  </div>
+
+  <div id="exifSection" style="display:none">
+    <div class="exif-box">
+      <div class="exif-title">Metadata in first photo</div>
+      <div id="exifDisplay"></div>
+    </div>
+  </div>
+
+  <button class="process-btn" id="processBtn" onclick="processAll()" disabled>
+    <span>✦</span> Strip metadata & rename
+  </button>
+
+  <div id="resultsSection" style="display:none">
+    <div class="section-header">
+      <div class="section-title">Cleaned — <span id="resultCount">0</span> photos</div>
+    </div>
+    <div class="results" id="results"></div>
+    <button class="download-all-btn" onclick="downloadAll()">↓ Download all</button>
+  </div>
+
+</main>
+<script>
+let selectedFiles = [];
+let cleanedFiles = [];
+
+document.getElementById('fileInput').addEventListener('change', e => handleFiles(e.target.files));
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
+
+function handleFiles(files) {
+  const imgs = Array.from(files).filter(f => f.type.startsWith('image/'));
+  selectedFiles = [...selectedFiles, ...imgs];
+  renderQueue();
+  if (selectedFiles.length > 0) {
+    document.getElementById('processBtn').disabled = false;
+    showExifInfo(selectedFiles[0]);
+  }
+}
+
+function renderQueue() {
+  const queue = document.getElementById('queue');
+  queue.innerHTML = '';
+  document.getElementById('fileCount').textContent = selectedFiles.length;
+  document.getElementById('queueSection').style.display = selectedFiles.length ? 'block' : 'none';
+
+  selectedFiles.forEach((file, i) => {
+    const card = document.createElement('div');
+    card.className = 'file-card';
+
+    const img = document.createElement('img');
+    img.className = 'thumb';
+    img.src = URL.createObjectURL(file);
+
+    const info = document.createElement('div');
+    info.className = 'file-info';
+    info.innerHTML = `<div class="file-name">${file.name}</div><div class="file-meta" id="meta-${i}">${(file.size/1024).toFixed(0)} KB · reading date…</div>`;
+
+    const badge = document.createElement('div');
+    badge.className = 'badge badge-ready';
+    badge.id = `badge-${i}`;
+    badge.textContent = 'ready';
+
+    card.append(img, info, badge);
+    queue.appendChild(card);
+
+    // Read date and show in card
+    getExifData(file).then(d => {
+      const el = document.getElementById(`meta-${i}`);
+      if (el) el.textContent = `${(file.size/1024).toFixed(0)} KB · 📅 ${d.found ? d.display : 'no date — will use now'}`;
+    });
+  });
+}
+
+function clearAll() {
+  selectedFiles = []; cleanedFiles = [];
+  ['queue','results'].forEach(id => document.getElementById(id).innerHTML = '');
+  ['queueSection','exifSection','resultsSection'].forEach(id => document.getElementById(id).style.display = 'none');
+  const btn = document.getElementById('processBtn');
+  btn.disabled = true; btn.className = 'process-btn';
+  btn.innerHTML = '<span>✦</span> Strip metadata & rename';
+  document.getElementById('fileInput').value = '';
+}
+
+// ── EXIF parsing ─────────────────────────────────────────────────────────────
+
+function getExifData(file) {
+  return new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = e => resolve(parseJpegExif(new DataView(e.target.result)));
+    reader.onerror = () => resolve({ found: false, filename: nowStamp(), display: 'now', rows: [] });
+    reader.readAsArrayBuffer(file.slice(0, 128 * 1024));
+  });
+}
+
+function parseJpegExif(view) {
+  const rows = [];
+  let date = null, hasGPS = false, hasCamera = false;
+
+  try {
+    if (view.getUint16(0) !== 0xFFD8) return fallback(rows);
+    let off = 2;
+    while (off < view.byteLength - 4) {
+      if (view.getUint8(off) !== 0xFF) break;
+      const marker = view.getUint8(off + 1);
+      const segLen = view.getUint16(off + 2);
+      if (marker === 0xE1) {
+        // Check Exif header
+        const hdr = readStr(view, off + 4, 4);
+        if (hdr === 'Exif') {
+          rows.push({ key: 'EXIF block', val: `${segLen} bytes`, strip: true });
+          const tiff = off + 10;
+          const r = parseTIFF(view, tiff);
+          if (r.date && !date) date = r.date;
+          hasGPS = hasGPS || r.gps;
+          hasCamera = hasCamera || r.camera;
+        }
+      }
+      if (marker === 0xDA) break;
+      off += 2 + segLen;
+    }
+  } catch(e) { /* silent */ }
+
+  if (hasGPS) rows.push({ key: 'GPS location', val: 'coordinates present', strip: true });
+  if (hasCamera) rows.push({ key: 'Camera / device', val: 'device info present', strip: true });
+
+  if (date) {
+    const filename = exifToStamp(date);
+    const display = exifToDisplay(date);
+    rows.unshift({ key: 'Shoot date/time', val: display, strip: false });
+    return { found: true, filename, display, rows };
+  }
+
+  return fallback(rows);
+}
+
+function fallback(rows) {
+  return { found: false, filename: nowStamp(), display: 'now', rows };
+}
+
+function parseTIFF(view, tiffStart) {
+  let date = null, gps = false, camera = false;
+  try {
+    const le = view.getUint16(tiffStart) === 0x4949;
+    const u16 = o => view.getUint16(o, le);
+    const u32 = o => view.getUint32(o, le);
+    const ifd = tiffStart + u32(tiffStart + 4);
+    const count = u16(ifd);
+    for (let i = 0; i < Math.min(count, 64); i++) {
+      const e = ifd + 2 + i * 12;
+      if (e + 12 > view.byteLength) break;
+      const tag = u16(e), type = u16(e+2), cnt = u32(e+4);
+      if ((tag === 0x9003 || tag === 0x0132) && type === 2) {
+        const strOff = cnt <= 4 ? e+8 : tiffStart + u32(e+8);
+        const str = readStr(view, strOff, 19);
+        if (/^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+          if (!date || tag === 0x9003) date = str;
+        }
+      }
+      if (tag === 0x8825) gps = true;
+      if (tag === 0x010F || tag === 0x0110) camera = true;
+    }
+  } catch(e) { /* silent */ }
+  return { date, gps, camera };
+}
+
+function readStr(view, offset, len) {
+  let s = '';
+  for (let i = 0; i < len && offset + i < view.byteLength; i++) {
+    s += String.fromCharCode(view.getUint8(offset + i));
+  }
+  return s;
+}
+
+// "2024:03:15 14:32:07" → "20240315_143207"
+function exifToStamp(d) {
+  const m = d.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}_${m[4]}-${m[5]}-${m[6]}` : nowStamp();
+}
+
+// "2024:03:15 14:32:07" → "Mar 15 2024 · 14:32"
+function exifToDisplay(d) {
+  const m = d.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/);
+  if (!m) return d;
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${months[parseInt(m[2])-1]} ${m[3]} ${m[1]} · ${m[4]}:${m[5]}`;
+}
+
+function nowStamp() {
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+}
+
+function showExifInfo(file) {
+  getExifData(file).then(data => {
+    const el = document.getElementById('exifDisplay');
+    el.innerHTML = '';
+    const rows = data.rows.length ? data.rows : [{ key: 'No metadata found', val: 'file is already clean', strip: false }];
+    rows.forEach(r => {
+      const div = document.createElement('div');
+      div.className = 'exif-row';
+      div.innerHTML = `<span class="exif-key">${r.key}</span><span class="${r.strip ? 'exif-val-strip' : 'exif-val-keep'}">${r.val}${r.strip ? ' → stripped' : ' → saved as filename ✓'}</span>`;
+      el.appendChild(div);
+    });
+    document.getElementById('exifSection').style.display = 'block';
+  });
+}
+
+// ── Processing ────────────────────────────────────────────────────────────────
+
+async function processAll() {
+  if (!selectedFiles.length) return;
+  cleanedFiles = [];
+  document.getElementById('results').innerHTML = '';
+  const btn = document.getElementById('processBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span>⟳</span> Processing…';
+
+  const used = {};
+
+  for (let i = 0; i < selectedFiles.length; i++) {
+    const file = selectedFiles[i];
+    const badge = document.getElementById(`badge-${i}`);
+    if (badge) { badge.className = 'badge badge-working'; badge.textContent = 'cleaning'; }
+
+    try {
+      const exif = await getExifData(file);
+      let base = exif.filename;
+
+      // Handle duplicate timestamps
+      if (used[base] !== undefined) { used[base]++; base += `_${used[base]}`; }
+      else used[base] = 0;
+
+      const name = base + '.jpg';
+      const blob = await stripExif(file);
+      cleanedFiles.push({ name, blob, original: file, exif });
+
+      if (badge) { badge.className = 'badge badge-done'; badge.textContent = '✓ done'; }
+      addResult(blob, name, file, exif);
+    } catch(err) {
+      if (badge) { badge.className = 'badge badge-ready'; badge.textContent = 'error'; }
+    }
+  }
+
+  btn.className = 'process-btn success';
+  btn.innerHTML = '<span>✓</span> All done';
+  btn.disabled = false;
+  document.getElementById('resultsSection').style.display = 'block';
+  document.getElementById('resultCount').textContent = cleanedFiles.length;
+}
+
+// Strip by redrawing through canvas — produces fresh JPEG, zero metadata
+function stripExif(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/jpeg', 0.95);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('load failed')); };
+    img.src = url;
+  });
+}
+
+function addResult(blob, name, original, exif) {
+  const url = URL.createObjectURL(blob);
+  const card = document.createElement('div');
+  card.className = 'result-card';
+
+  const img = document.createElement('img');
+  img.className = 'thumb';
+  img.src = URL.createObjectURL(original);
+
+  const info = document.createElement('div');
+  info.className = 'result-info';
+  info.innerHTML = `
+    <div class="file-name">${name}</div>
+    <div class="result-meta">✓ all metadata stripped · 📅 ${exif.found ? exif.display : 'no date found — used now'}</div>
+  `;
+
+  const btn = document.createElement('a');
+  btn.className = 'download-btn';
+  btn.href = url;
+  btn.download = name;
+  btn.textContent = 'Save';
+
+  card.append(img, info, btn);
+  document.getElementById('results').appendChild(card);
+}
+
+function downloadAll() {
+  cleanedFiles.forEach((f, i) => {
+    setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(f.blob);
+      a.download = f.name;
+      a.click();
+    }, i * 400);
+  });
+}
+</script>
+</body>
+</html>
